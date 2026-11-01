@@ -3,17 +3,19 @@ package controller.admin.auth.dto
 import kotlinx.serialization.Serializable
 
 /**
- * 登录请求携带的设备信息。
+ * Device info carried by member login / register requests (the account module's password, SMS, username,
+ * social and register endpoints share this one shape). The access/refresh JWT claims are bound to
+ * [deviceId]; refresh must present the same id (prevents cross-device token reuse).
  *
- * 所有 application 用户面登录入口（密码 / SMS / 社交）共用一份；access/refresh 的 JWT claim
- * 与之绑定 [deviceId]，refresh 时必须比对一致才允许续签（防止跨设备 token 复用）。
- *
- * `deviceId` / `platform` 等都是 client 自报，application 不强校验值的合法性，仅校验前后一致；
- * 真正绑定到 IM session 由 `privchat-server.IssueImTokenRequest.device_info` 决策。
+ * Device-id contract: [deviceId] is a random RFC 4122 UUID v4 in lowercase hyphenated form, generated once
+ * by the client from a secure random source and persisted (Web localStorage / App key store). The account
+ * module rejects a missing or non-conforming id (`DEVICE_ID_REQUIRED` / `INVALID_DEVICE_ID`, see
+ * `AccountDeviceId`) and never generates one. The other fields are client-reported and informational.
+ * Admin back-office login does not bind a device and ignores this object.
  */
 @Serializable
 data class LoginDeviceInfo(
-    /** 客户端持久化的设备唯一标识（Web localStorage / App KeyChain）；首次登录可空，server 会回写。 */
+    /** Client-generated, persisted UUID v4 (see the contract above); required by the account module, never minted by the server. */
     val deviceId: String? = null,
     /** 端类型：android / ios / web / desktop_mac / ...（→ server `app_id`）。 */
     val platform: String? = null,

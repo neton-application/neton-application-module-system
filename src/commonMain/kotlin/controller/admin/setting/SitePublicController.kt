@@ -8,7 +8,7 @@ import neton.core.annotations.Get
 import setting.SystemSettingKeys
 
 @Serializable
-data class SitePublicVO(val name: String, val tagline: String, val captcha: logic.CaptchaPublicVO)
+data class SitePublicVO(val name: String, val tagline: String, val locale: String, val captcha: logic.CaptchaPublicVO)
 
 /**
  * 站点品牌的匿名读取：登录页在登录之前就要显示产品名，所以不能要求身份。
@@ -28,6 +28,7 @@ class SitePublicController(
     suspend fun public(): SitePublicVO = SitePublicVO(
         name = configLogic.get(SystemSettingKeys.SITE_NAME),
         tagline = configLogic.get(SystemSettingKeys.SITE_TAGLINE),
+        locale = configLogic.get(SystemSettingKeys.SITE_LOCALE),
         captcha = captcha.publicConfig(),
     )
 }

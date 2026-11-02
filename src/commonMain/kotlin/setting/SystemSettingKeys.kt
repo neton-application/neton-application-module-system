@@ -32,6 +32,16 @@ object SystemSettingKeys {
         maxLength = 32,
     )
 
+    val SITE_LOCALE: SettingDefinition<String> = SettingDefinition.string(
+        category = CATEGORY,
+        key = "system.site.locale",
+        default = "zh-CN",
+        name = "站点语言",
+        description = "全站默认语言，所有端（管理后台与用户端）统一跟随这里的选择：zh-CN 简体中文、en-US 英文。"
+            + "写错的语言代码会被忽略并回退 zh-CN；个别用户在浏览器里手动切换的语言只影响其自己。",
+        maxLength = 10,
+    )
+
     val CAPTCHA_ENABLED: SettingDefinition<Boolean> = SettingDefinition.boolean(
         category = CATEGORY,
         key = "system.security.captcha.enabled",
@@ -61,5 +71,5 @@ object SystemSettingKeys {
         maxLength = 128,
     )
 
-    val definitions: List<SettingDefinition<*>> = listOf(SITE_NAME, SITE_TAGLINE, CAPTCHA_ENABLED, CAPTCHA_SITE_KEY, CAPTCHA_ACTIONS)
+    val definitions: List<SettingDefinition<*>> = listOf(SITE_NAME, SITE_TAGLINE, SITE_LOCALE, CAPTCHA_ENABLED, CAPTCHA_SITE_KEY, CAPTCHA_ACTIONS)
 }

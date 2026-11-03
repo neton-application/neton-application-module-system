@@ -21,6 +21,8 @@ data class User(
     val gender: Int = 0,
     val deptId: Long = 0,
     val remark: String? = null,
+    /** 本人选择的界面语言（空串 = 未设置，跟随后台站点语言）。仅 /system/user/profile/update 写入。 */
+    val locale: String = "",
     val status: Int = 1,
     @SoftDelete
     val deleted: Int = 0,

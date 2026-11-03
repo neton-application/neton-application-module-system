@@ -129,4 +129,8 @@ data class ProfileUpdateRequest(
     @property:Min(0)
     @property:Max(2)
     val gender: Int? = null,
+
+    /** 本人界面语言（如 zh-CN / en-US）；空串表示清除个人偏好、回后台站点语言。 */
+    @property:Size(min = 0, max = 10)
+    val locale: String? = null,
 )

@@ -169,6 +169,7 @@ class UserLogic(
                 email = request.email ?: existing.email,
                 mobile = request.mobile ?: existing.mobile,
                 gender = request.gender ?: existing.gender,
+                locale = request.locale ?: existing.locale,
             )
         )
     }
@@ -205,6 +206,7 @@ class UserLogic(
         gender = gender,
         deptId = deptId,
         remark = remark,
+        locale = locale,
         status = status,
         createdAt = createdAt,
         updatedAt = updatedAt

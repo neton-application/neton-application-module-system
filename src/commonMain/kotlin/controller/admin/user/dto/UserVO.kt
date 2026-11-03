@@ -13,6 +13,7 @@ data class UserVO(
     val gender: Int = 0,
     val deptId: Long = 0,
     val remark: String? = null,
+    val locale: String = "",
     val status: Int,
     val createdAt: Long? = null,
     val updatedAt: Long? = null

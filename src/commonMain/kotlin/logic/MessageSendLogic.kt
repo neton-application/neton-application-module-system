@@ -107,6 +107,48 @@ class MessageSendLogic(
         return success
     }
 
+    /**
+     * Immutable replay of a stored delivery snapshot (spec §4 snapshot strategy): resend the *stored* rendered
+     * text and its *stored* language to the original receiver, without re-reading the template row or
+     * re-resolving the recipient's preference. The resend is therefore byte-identical to the original even if
+     * the template content or the recipient's language changed after it was first sent - the snapshot, not the
+     * live template, is the source of truth. The delivery record is what carries the version here: its stored
+     * content *is* the rendered text of that send.
+     *
+     * A redacted snapshot (a verification-code delivery, whose secret was masked before storing) is refused
+     * with [SystemErrorCodes.MESSAGE_LOG_NOT_REPLAYABLE]: the stored bytes are not the sendable text, so
+     * replaying them would deliver the mask. Re-sending a fresh code is the code-service's job, not a replay.
+     */
+    suspend fun resend(logId: Long): Boolean {
+        val original = MessageLogTable.get(logId)
+            ?: throw NotFoundException(SystemErrorCodes.MESSAGE_LOG_NOT_FOUND)
+        val stored = original.content ?: throw notReplayable()
+        if (REDACTED in stored) throw notReplayable()
+
+        val channel = MessageChannelTable.get(original.channelId)
+            ?: throw NotFoundException(SystemErrorCodes.MESSAGE_CHANNEL_NOT_FOUND)
+        val provider = messageChannelLogic.getProvider(channel.type)
+            ?: throw HttpException(NetonErrorCode.SERVICE_UNAVAILABLE, SystemErrorCodes.MESSAGE_PROVIDER_UNAVAILABLE)
+
+        val success = try {
+            provider.send(original.receiver, stored, channel.config ?: "{}")
+        } catch (e: Exception) {
+            log.error("message.resend.failed", mapOf("logId" to logId.toString(), "error" to (e.message ?: "")))
+            logMessage(channel.id, original.templateId, original.templateCode, original.receiver, stored,
+                original.params, 1, e.message, original.userId, original.userType, original.language)
+            return false
+        }
+        logMessage(channel.id, original.templateId, original.templateCode, original.receiver, stored,
+            original.params, if (success) 0 else 1, null, original.userId, original.userType, original.language)
+        return success
+    }
+
+    private fun notReplayable(): HttpException = HttpException(
+        NetonErrorCode.OPERATION_NOT_ALLOWED,
+        SystemErrorCodes.MESSAGE_LOG_NOT_REPLAYABLE,
+        SystemErrorCodes.field("id", SystemErrorCodes.MESSAGE_LOG_NOT_REPLAYABLE)
+    )
+
     private suspend fun logMessage(
         channelId: Long,
         templateId: Long?,

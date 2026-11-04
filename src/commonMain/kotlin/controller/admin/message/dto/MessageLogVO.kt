@@ -11,6 +11,8 @@ data class MessageLogVO(
     val receiver: String,
     val content: String? = null,
     val params: String? = null,
+    /** The language tag of the template row that produced this snapshot (empty = site default). */
+    val language: String = "",
     val sendStatus: Int = 0,
     /** epoch millis */
     val sendTime: Long? = null,

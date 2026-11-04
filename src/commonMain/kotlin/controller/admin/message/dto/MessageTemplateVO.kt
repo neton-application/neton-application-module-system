@@ -12,6 +12,7 @@ data class MessageTemplateVO(
     val name: String,
     val code: String,
     val content: String,
+    val language: String = "",
     val params: String? = null,
     val channelId: Long = 0,
     val type: Int = 0,
@@ -33,6 +34,9 @@ data class CreateMessageTemplateRequest(
     @property:NotBlank
     @property:Size(min = 1, max = 4000)
     val content: String,
+
+    @property:Size(min = 0, max = 10)
+    val language: String = "",
 
     @property:Size(min = 0, max = 2000)
     val params: String? = null,
@@ -68,6 +72,9 @@ data class UpdateMessageTemplateRequest(
     @property:NotBlank
     @property:Size(min = 1, max = 4000)
     val content: String,
+
+    @property:Size(min = 0, max = 10)
+    val language: String = "",
 
     @property:Size(min = 0, max = 2000)
     val params: String? = null,

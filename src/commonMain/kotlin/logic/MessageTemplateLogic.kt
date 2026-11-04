@@ -59,35 +59,64 @@ class MessageTemplateLogic(
     suspend fun getByCode(code: String): MessageTemplate? = getByCode(code, null)
 
     /**
-     * The row to render for [code] in a recipient's [language]: prefer an exact [UserLanguage.tag]
-     * match, otherwise fall back to the site-language default row (empty tag), then to any row (spec §6).
-     * A null [language] (recipient has no stored preference, or their realm registers no reader) selects
-     * the default row - the channel's publishing language - rather than failing the send.
+     * The row to render for [code] in a recipient's [language]:
+     *  - an exact match on the recipient language tag when present;
+     *  - otherwise the site publishing default row (the empty tag), which every code is required to carry;
+     *  - when there is no default row the code is misconfigured - return null so the caller raises a clear
+     *    failure rather than serving a recipient-mismatched language chosen by database row order. The old
+     *    trailing `rows.first()` let the DB's return order decide the language, which is non-deterministic.
      */
     suspend fun getByCode(code: String, language: UserLanguage?): MessageTemplate? {
         val rows = MessageTemplateTable.query { where { MessageTemplate::code eq code } }.list()
-        if (rows.isEmpty()) return null
         val tag = language?.tag
-        return rows.firstOrNull { tag != null && it.language == tag }
-            ?: rows.firstOrNull { it.language.isEmpty() }
-            ?: rows.first()
+        if (tag != null) {
+            rows.firstOrNull { it.language == tag }?.let { return it }
+        }
+        return rows.firstOrNull { it.language.isEmpty() }
+    }
+
+    /**
+     * Canonicalize an admin-supplied template language tag to the value matching relies on: blank stays blank
+     * (the site-default row); any other accepted BCP 47 tag is normalized through [UserLanguage.of] to its
+     * canonical tag so it lines up with what a reader resolves a recipient to (e.g. "en-US" -> "en"). An
+     * unsupported tag is rejected rather than silently stored, so a template can never be written in a
+     * language the recipient matcher would never select.
+     */
+    fun normalizeLanguage(raw: String): String {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return ""
+        return UserLanguage.of(trimmed)?.tag
+            ?: throw HttpException(
+                NetonErrorCode.INVALID_FORMAT,
+                SystemErrorCodes.MESSAGE_TEMPLATE_LANGUAGE_INVALID,
+                SystemErrorCodes.field("language", SystemErrorCodes.MESSAGE_TEMPLATE_LANGUAGE_INVALID)
+            )
     }
 
     suspend fun create(template: MessageTemplate): Long {
-        // A code may now hold one row per language; uniqueness is (code, language), matching the DB index.
+        // A code holds one row per language; uniqueness is (code, canonical language), matching the DB index.
+        val canonical = template.copy(language = normalizeLanguage(template.language))
         val existing = MessageTemplateTable.oneWhere {
-            and(MessageTemplate::code eq template.code, MessageTemplate::language eq template.language)
+            and(MessageTemplate::code eq canonical.code, MessageTemplate::language eq canonical.language)
         }
         if (existing != null) {
             throw HttpException(NetonErrorCode.RESOURCE_ALREADY_EXISTS, SystemErrorCodes.MESSAGE_TEMPLATE_CODE_EXISTS, SystemErrorCodes.field("code", SystemErrorCodes.MESSAGE_TEMPLATE_CODE_EXISTS))
         }
-        return MessageTemplateTable.insert(template).id
+        return MessageTemplateTable.insert(canonical).id
     }
 
     suspend fun update(template: MessageTemplate) {
         MessageTemplateTable.get(template.id)
             ?: throw NotFoundException(SystemErrorCodes.MESSAGE_TEMPLATE_NOT_FOUND)
-        MessageTemplateTable.update(template)
+        val canonical = template.copy(language = normalizeLanguage(template.language))
+        // Editing a row's (code, language) must not collide with a different row carrying the same pair.
+        val clash = MessageTemplateTable.oneWhere {
+            and(MessageTemplate::code eq canonical.code, MessageTemplate::language eq canonical.language)
+        }
+        if (clash != null && clash.id != canonical.id) {
+            throw HttpException(NetonErrorCode.RESOURCE_ALREADY_EXISTS, SystemErrorCodes.MESSAGE_TEMPLATE_CODE_EXISTS, SystemErrorCodes.field("code", SystemErrorCodes.MESSAGE_TEMPLATE_CODE_EXISTS))
+        }
+        MessageTemplateTable.update(canonical)
     }
 
     suspend fun delete(id: Long) {
@@ -150,6 +179,7 @@ class MessageTemplateLogic(
         name = name,
         code = code,
         content = content,
+        language = language,
         params = params,
         channelId = channelId,
         type = type,

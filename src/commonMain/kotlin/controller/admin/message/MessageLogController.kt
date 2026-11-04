@@ -1,6 +1,7 @@
 package controller.admin.message
 
 import logic.SystemErrorCodes
+import logic.MessageSendLogic
 import controller.admin.message.dto.MessageLogVO
 import dto.PageResponse
 import model.MessageLog
@@ -11,7 +12,9 @@ import neton.database.dsl.*
 
 
 @Controller("/system/message-log")
-class MessageLogController {
+class MessageLogController(
+    private val messageSendLogic: MessageSendLogic
+) {
 
     @Get("/page")
     @Permission("system:message-log:query")
@@ -53,6 +56,16 @@ class MessageLogController {
         return log.toVO()
     }
 
+    /**
+     * Replay a stored delivery snapshot verbatim (its own rendered text + language), without re-reading the
+     * template or re-resolving the recipient's language, so the resend is byte-identical to the original even
+     * if the template or the recipient's preference changed since. Redacted code deliveries are refused: their
+     * secret was intentionally not stored, so the snapshot is not the sendable text.
+     */
+    @Post("/resend/{id}")
+    @Permission("system:message-template:update")
+    suspend fun resend(@PathVariable id: Long): Boolean = messageSendLogic.resend(id)
+
     private fun MessageLog.toVO() = MessageLogVO(
         id = id,
         channelId = channelId,
@@ -61,6 +74,7 @@ class MessageLogController {
         receiver = receiver,
         content = content,
         params = params,
+        language = language,
         sendStatus = sendStatus,
         sendTime = sendTime,
         errorMessage = errorMessage,

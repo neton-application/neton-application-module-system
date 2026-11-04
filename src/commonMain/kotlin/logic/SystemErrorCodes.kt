@@ -104,6 +104,8 @@ object SystemErrorCodes {
     // ---- 消息通道 / 模板 / 发送 ----
     const val MESSAGE_TEMPLATE_NOT_FOUND = "MESSAGE_TEMPLATE_NOT_FOUND"
     const val MESSAGE_TEMPLATE_CODE_EXISTS = "MESSAGE_TEMPLATE_CODE_EXISTS"
+    /** The template `language` is neither the empty site-default tag nor a supported UserLanguage tag. */
+    const val MESSAGE_TEMPLATE_LANGUAGE_INVALID = "MESSAGE_TEMPLATE_LANGUAGE_INVALID"
     const val MESSAGE_CHANNEL_NOT_FOUND = "MESSAGE_CHANNEL_NOT_FOUND"
     const val MESSAGE_CHANNEL_CODE_EXISTS = "MESSAGE_CHANNEL_CODE_EXISTS"
     const val MESSAGE_PROVIDER_UNAVAILABLE = "MESSAGE_PROVIDER_UNAVAILABLE"
@@ -115,6 +117,8 @@ object SystemErrorCodes {
 
     // ---- 日志 ----
     const val MESSAGE_LOG_NOT_FOUND = "MESSAGE_LOG_NOT_FOUND"
+    /** A stored delivery snapshot had its secret redacted, so its rendered text is not the sendable text - replay is refused. */
+    const val MESSAGE_LOG_NOT_REPLAYABLE = "MESSAGE_LOG_NOT_REPLAYABLE"
     const val OPERATE_LOG_NOT_FOUND = "OPERATE_LOG_NOT_FOUND"
     const val LOGIN_LOG_NOT_FOUND = "LOGIN_LOG_NOT_FOUND"
 

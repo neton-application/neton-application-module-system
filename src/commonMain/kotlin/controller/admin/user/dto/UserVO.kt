@@ -16,5 +16,7 @@ data class UserVO(
     val locale: String = "",
     val status: Int,
     val createdAt: Long? = null,
-    val updatedAt: Long? = null
+    val updatedAt: Long? = null,
+    /** Set by the current-user endpoint only; locale preserves the user's original preference tag. */
+    val effectiveLanguage: String? = null,
 )

@@ -38,7 +38,7 @@ class SettingDefinitionStringTest {
     fun siteKeysAreWellFormed() {
         assertEquals(
             listOf(
-                "system.site.name", "system.site.tagline",
+                "system.site.name", "system.site.tagline", "system.site.locale",
                 "system.security.captcha.enabled", "system.security.captcha.site_key", "system.security.captcha.actions",
             ),
             SystemSettingKeys.definitions.map { it.key },

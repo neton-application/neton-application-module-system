@@ -103,7 +103,7 @@ object SystemRuntimeBootstrap {
         val sessionRevocation = security.SessionRevocation(redis)
         ctx.bind(security.SessionRevocation::class, sessionRevocation)
         val adminSessionLogic = ctx.get(logic.AdminSessionLogic::class)
-        val messageSendLogic = MessageSendLogic(loggerFactory.get("logic.message-send"), messageChannelLogic, messageTemplateLogic)
+        val messageSendLogic = MessageSendLogic(loggerFactory.get("logic.message-send"), messageChannelLogic, messageTemplateLogic, languageReaders)
         val verificationCodes = VerificationCodeService(
             log = loggerFactory.get("logic.verification"),
             redis = redis,

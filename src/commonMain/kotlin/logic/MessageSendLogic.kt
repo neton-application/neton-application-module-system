@@ -4,6 +4,9 @@ import neton.core.http.NetonErrorCode
 import neton.core.http.HttpException
 import model.MessageChannel
 import model.MessageLog
+import contract.core.LanguageReaderRegistry
+import contract.core.UserLanguage
+import security.AdminTokenRealm
 import table.MessageChannelTable
 import table.MessageLogTable
 import neton.core.http.NotFoundException
@@ -22,6 +25,7 @@ class MessageSendLogic(
     private val log: Logger,
     private val messageChannelLogic: MessageChannelLogic,
     private val messageTemplateLogic: MessageTemplateLogic,
+    private val languageReaders: LanguageReaderRegistry,
 ) {
 
     enum class Delivery { SENT, FAILED, UNCONFIGURED }
@@ -42,11 +46,11 @@ class MessageSendLogic(
         val logged = content.replace(code, REDACTED)
         return try {
             val ok = provider.send(receiver, content, channel.config ?: "{}")
-            logMessage(channel.id, null, templateCode, receiver, logged, null, if (ok) 0 else 1, null, null, 0)
+            logMessage(channel.id, null, templateCode, receiver, logged, null, if (ok) 0 else 1, null, null, 0, "")
             if (ok) Delivery.SENT else Delivery.FAILED
         } catch (e: Exception) {
             log.error("message.code.send_failed", mapOf("channel" to "email", "error" to (e.message ?: "")))
-            logMessage(channel.id, null, templateCode, receiver, logged, null, 1, e.message, null, 0)
+            logMessage(channel.id, null, templateCode, receiver, logged, null, 1, e.message, null, 0, "")
             Delivery.FAILED
         }
     }
@@ -65,12 +69,21 @@ class MessageSendLogic(
         userType: Int = 0,
         redact: Set<String> = emptySet(),
     ): Boolean {
-        val template = messageTemplateLogic.getByCode(templateCode)
+        // The recipient's stored language drives which template row renders (spec §1, §3): the realm comes
+        // from the recipient's server-side subject type, never from a request parameter, and the reader
+        // selected by that realm reads only that subject's own preference.
+        val language = recipientLanguage(userType, userId)
+        val template = messageTemplateLogic.getByCode(templateCode, language)
             ?: throw NotFoundException(SystemErrorCodes.MESSAGE_TEMPLATE_NOT_FOUND)
 
         val channel = MessageChannelTable.get(template.channelId)
             ?: throw NotFoundException(SystemErrorCodes.MESSAGE_CHANNEL_NOT_FOUND)
 
+        // Snapshot strategy: the log stores the rendered content, so it records the language tag of the row
+        // actually rendered. This stays honest about a fallback - a zh-CN recipient served the site-default row
+        // records "" (the content really is the default language), never the unresolved "zh-CN" preference. The
+        // row is self-describing: a resend replays this stored content/language pair instead of re-resolving.
+        val snapshotLanguage = template.language
         val content = messageTemplateLogic.renderContent(template.content, params)
 
         val provider = messageChannelLogic.getProvider(channel.type)
@@ -84,12 +97,12 @@ class MessageSendLogic(
         } catch (e: Exception) {
             log.error("message.send_failed", mapOf("channel" to channel.type, "template" to templateCode, "error" to (e.message ?: "")))
             logMessage(channel.id, template.id, templateCode, receiver, loggedContent,
-                loggedParams, 1, e.message, userId, userType)
+                loggedParams, 1, e.message, userId, userType, snapshotLanguage)
             return false
         }
 
         logMessage(channel.id, template.id, templateCode, receiver, loggedContent,
-            loggedParams, if (success) 0 else 1, null, userId, userType)
+            loggedParams, if (success) 0 else 1, null, userId, userType, snapshotLanguage)
 
         return success
     }
@@ -104,7 +117,8 @@ class MessageSendLogic(
         sendStatus: Int,
         errorMessage: String?,
         userId: Long?,
-        userType: Int
+        userType: Int,
+        language: String
     ) {
         val messageLog = MessageLog(
             channelId = channelId,
@@ -117,7 +131,8 @@ class MessageSendLogic(
             sendTime = Clock.System.now().toEpochMilliseconds(),
             errorMessage = errorMessage,
             userId = userId,
-            userType = userType
+            userType = userType,
+            language = language
         )
         try {
             MessageLogTable.insert(messageLog)
@@ -126,7 +141,33 @@ class MessageSendLogic(
         }
     }
 
+    /**
+     * The recipient's stored language, resolved through the realm registry. The realm is derived from the
+     * recipient's server-side subject type - never from a client-supplied realm string - so a caller cannot
+     * read another realm's preference by choosing its realm (spec §2, review: realm/id from authenticated identity).
+     * Returns null when there is no recipient subject, their type maps to no realm, or their preference is unset;
+     * the caller then uses the template's default-language row.
+     */
+    private suspend fun recipientLanguage(userType: Int, userId: Long?): UserLanguage? {
+        if (userId == null) return null
+        val realm = realmForUserType(userType) ?: return null
+        return languageReaders.contextFor(realm, userId).languageOrNull()
+    }
+
+    /** 1 = admin (system_users), 2 = member (account users); any other value has no language reader to consult. */
+    private fun realmForUserType(userType: Int): String? = when (userType) {
+        USER_TYPE_ADMIN -> AdminTokenRealm.NAME
+        USER_TYPE_MEMBER -> MEMBER_REALM
+        else -> null
+    }
+
     companion object {
         const val REDACTED = "******"
+        const val USER_TYPE_ADMIN = 1
+        const val USER_TYPE_MEMBER = 2
+        // The realm module-account registers its language reader under (the C-side subject store). It is the
+        // fixed identity-realm protocol name (spec application/identity-realm); module-system must not read the
+        // account preference table itself, so it references the realm by name and lets the registry pick the reader.
+        const val MEMBER_REALM = "account"
     }
 }

@@ -6,6 +6,7 @@ import controller.admin.message.dto.MessageTemplateVO
 import dto.PageResponse
 import model.MessageChannel
 import model.MessageTemplate
+import contract.core.UserLanguage
 import table.MessageChannelTable
 import table.MessageTemplateTable
 import neton.core.http.BadRequestException
@@ -55,15 +56,27 @@ class MessageTemplateLogic(
         return template.toVO()
     }
 
-    suspend fun getByCode(code: String): MessageTemplate? {
-        return MessageTemplateTable.oneWhere {
-            MessageTemplate::code eq code
-        }
+    suspend fun getByCode(code: String): MessageTemplate? = getByCode(code, null)
+
+    /**
+     * The row to render for [code] in a recipient's [language]: prefer an exact [UserLanguage.tag]
+     * match, otherwise fall back to the site-language default row (empty tag), then to any row (spec §6).
+     * A null [language] (recipient has no stored preference, or their realm registers no reader) selects
+     * the default row - the channel's publishing language - rather than failing the send.
+     */
+    suspend fun getByCode(code: String, language: UserLanguage?): MessageTemplate? {
+        val rows = MessageTemplateTable.query { where { MessageTemplate::code eq code } }.list()
+        if (rows.isEmpty()) return null
+        val tag = language?.tag
+        return rows.firstOrNull { tag != null && it.language == tag }
+            ?: rows.firstOrNull { it.language.isEmpty() }
+            ?: rows.first()
     }
 
     suspend fun create(template: MessageTemplate): Long {
+        // A code may now hold one row per language; uniqueness is (code, language), matching the DB index.
         val existing = MessageTemplateTable.oneWhere {
-            MessageTemplate::code eq template.code
+            and(MessageTemplate::code eq template.code, MessageTemplate::language eq template.language)
         }
         if (existing != null) {
             throw HttpException(NetonErrorCode.RESOURCE_ALREADY_EXISTS, SystemErrorCodes.MESSAGE_TEMPLATE_CODE_EXISTS, SystemErrorCodes.field("code", SystemErrorCodes.MESSAGE_TEMPLATE_CODE_EXISTS))

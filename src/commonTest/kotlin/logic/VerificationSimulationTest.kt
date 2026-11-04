@@ -1,5 +1,6 @@
 package logic
 
+import contract.core.LanguageReaderRegistry
 import controller.admin.dev.DevVerificationController
 import kotlinx.coroutines.runBlocking
 import neton.core.component.NetonContext
@@ -36,6 +37,7 @@ class VerificationSimulationTest {
         logger,
         MessageChannelLogic(logger, mapOf("sms" to recorder("sms"), "email" to recorder("email"))),
         MessageTemplateLogic(logger),
+        LanguageReaderRegistry(),
     )
     private fun recorder(t: String) = object : logic.provider.MessageProvider {
         override val type = t

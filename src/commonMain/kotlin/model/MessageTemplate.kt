@@ -15,6 +15,8 @@ data class MessageTemplate(
     val name: String,
     val code: String,
     val content: String,
+    /** 该模板面向的语言（UserLanguage.tag）；空串 = 站点发布语言的默认行，收件人无偏好或无对应语言模板时回退到它。 */
+    val language: String = "",
     val params: String? = null,
     val channelId: Long = 0,
     val type: Int = 0,

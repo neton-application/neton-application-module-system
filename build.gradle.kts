@@ -38,6 +38,9 @@ kotlin {
     sourceSets {
         commonMain {
             dependencies {
+                // 共享应用契约：i18n 跨域语言 reader（contract.core.UserLanguageReader / LanguageReaderRegistry）。
+                // admin 侧 reader 读自己的 system_users.locale 并注册到 realm="admin"；契约不依赖 system，无环。
+                implementation("com.netonstream.app:application-contract")
                 implementation("com.netonstream:neton-core")
                 implementation("com.netonstream:neton-routing")
                 implementation("com.netonstream:neton-security")

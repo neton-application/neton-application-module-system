@@ -26,6 +26,15 @@ object SystemRuntimeBootstrap {
         val jwt = ctx.getOrNull(JwtAuthenticator::class) ?: buildJwtAuthenticator(ctx)
         ctx.bind(JwtAuthenticator::class, jwt)
 
+        // ===== i18n：admin 主体的语言 reader =====
+        // system 拥有 system_users，故由本模块把 system_users.locale 包成 reader 注册到 realm="admin"；
+        // account 的 reader 由 module-account 自己注册到 realm="account"（本模块绝不代读 account 偏好表）。
+        // 复用装配已绑定的同一个 registry（宿主先绑、或 account 后绑都能命中同一个实例）；站点默认 siteDefault
+        // 只由装配 setSiteDefault 提供，这里不设（spec §3.3：模块不决定产品语言默认）。
+        val languageReaders = ctx.getOrNull(contract.core.LanguageReaderRegistry::class)
+            ?: contract.core.LanguageReaderRegistry().also { ctx.bind(contract.core.LanguageReaderRegistry::class, it) }
+        languageReaders.register(security.AdminTokenRealm.NAME, logic.adminLanguageReader())
+
         // 配置定义注册表：装配层可覆盖（bind 一个含各模块定义的实例）；
         // 这里 bindIfAbsent 保证未注册任何定义的部署也能启动，读取一律退回代码默认值。
         // 空注册表先绑上，业务模块在各自 bootstrap 里往里 register；

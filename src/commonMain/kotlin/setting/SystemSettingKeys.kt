@@ -71,5 +71,21 @@ object SystemSettingKeys {
         maxLength = 128,
     )
 
-    val definitions: List<SettingDefinition<*>> = listOf(SITE_NAME, SITE_TAGLINE, SITE_LOCALE, CAPTCHA_ENABLED, CAPTCHA_SITE_KEY, CAPTCHA_ACTIONS)
+    /**
+     * 是否开放用户端自助注册。
+     *
+     * 关闭后，所有自助注册路径（用户名注册、短信/邮箱验证码登录时的自动注册）一律拒绝，
+     * 返回 REGISTER_MODE_DISABLED；只有后台/组织 provisioning 建号（不走注册漏斗）不受影响。
+     * 默认开启：面向 C 端自然用户的产品需要自助注册；而 console 这类「成员由组织开通」
+     * 的内部系统会关掉它（SPEC organization-integration §7.6）。
+     */
+    val REGISTER_ENABLED: SettingDefinition<Boolean> = SettingDefinition.boolean(
+        category = CATEGORY,
+        key = "system.account.register_enabled",
+        default = true,
+        name = "开放注册",
+        description = "关闭后用户端不能再自助注册（含验证码登录自动注册），只有后台/组织开通的账号能登录。",
+    )
+
+    val definitions: List<SettingDefinition<*>> = listOf(SITE_NAME, SITE_TAGLINE, SITE_LOCALE, CAPTCHA_ENABLED, CAPTCHA_SITE_KEY, CAPTCHA_ACTIONS, REGISTER_ENABLED)
 }

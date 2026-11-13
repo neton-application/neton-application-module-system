@@ -22,5 +22,12 @@ data class OperateLog(
     val duration: Long = 0,
     val resultCode: Int = 0,
     @CreatedAt
-    val createdAt: Long? = null
+    val createdAt: Long? = null,
+    val invocationId: String? = null,
+    val recordKind: String? = null,
+    val outcome: String? = null,
+    val httpStatus: Int? = null,
+    val actionKey: String? = null,
+    val targetId: Long? = null,
+    val highRisk: Int = 0,
 )

@@ -22,6 +22,7 @@ object SystemRuntimeBootstrap {
         config.requireSupportedDatabase(ctx)
         ctx.bind(neton.core.interfaces.RequestAdmissionGate::class, security.NetworkAdmission.load(ctx))
         val loggerFactory = ctx.get(LoggerFactory::class)
+        audit.installOperationAudit(ctx, loggerFactory.get("audit.operation"))
         // ===== 创建共享服务 =====
         val jwt = ctx.getOrNull(JwtAuthenticator::class) ?: buildJwtAuthenticator(ctx)
         ctx.bind(JwtAuthenticator::class, jwt)

@@ -9,6 +9,9 @@ import neton.core.annotations.Get
 import neton.core.annotations.Permission
 import neton.core.annotations.Post
 import neton.core.annotations.Query
+import neton.core.http.HttpContext
+import audit.SystemAuditAction
+import audit.auditCommit
 
 /**
  * 配置管理（SYSTEM_CONFIG_SPEC §4）。
@@ -45,8 +48,8 @@ class SystemSettingController(
     /** 改值。不合法直接拒 —— 让错误停在写入时，而不是等读取时静默退回默认。 */
     @Post("/update")
     @Permission("system:setting:update")
-    suspend fun update(@Body request: UpdateSystemSettingRequest) {
-        configLogic.setByKey(request.key, request.value)
+    suspend fun update(@Body request: UpdateSystemSettingRequest, http: HttpContext) {
+        http.auditCommit(SystemAuditAction.SETTINGS_UPDATE, null) { configLogic.setByKey(request.key, request.value) }
     }
 
     /** 把缺失定义按默认值写入库；已存在的不覆盖，运营改过的值不会被发版重置。 */

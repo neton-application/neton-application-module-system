@@ -7,6 +7,9 @@ import controller.admin.role.dto.UpdateRoleRequest
 import logic.RoleLogic
 import model.Role
 import neton.core.annotations.*
+import audit.SystemAuditAction
+import audit.auditCommit
+import neton.core.http.HttpContext
 
 @Controller("/system/role")
 class RoleController(
@@ -53,22 +56,23 @@ class RoleController(
 
     @Put("/update")
     @Permission("system:role:update")
-    suspend fun update(@Body request: UpdateRoleRequest) {
-        roleLogic.update(
-            Role(
-                id = request.id,
-                code = request.code,
-                name = request.name,
-                description = request.description,
-                sort = request.sort,
-                status = request.status
+    suspend fun update(@Body request: UpdateRoleRequest, http: HttpContext) =
+        http.auditCommit(SystemAuditAction.ROLE_UPDATE, request.id) {
+            roleLogic.update(
+                Role(
+                    id = request.id,
+                    code = request.code,
+                    name = request.name,
+                    description = request.description,
+                    sort = request.sort,
+                    status = request.status
+                )
             )
-        )
-    }
+        }
 
     @Delete("/delete/{id}")
     @Permission("system:role:delete")
-    suspend fun delete(@PathVariable id: Long) {
-        roleLogic.delete(id)
+    suspend fun delete(@PathVariable id: Long, http: HttpContext) {
+        http.auditCommit(SystemAuditAction.ROLE_DELETE, id) { roleLogic.delete(id) }
     }
 }

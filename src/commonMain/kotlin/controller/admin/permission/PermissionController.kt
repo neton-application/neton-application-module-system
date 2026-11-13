@@ -4,6 +4,9 @@ import controller.admin.permission.dto.AssignRoleMenuRequest
 import controller.admin.permission.dto.AssignUserRoleRequest
 import logic.PermissionLogic
 import neton.core.annotations.*
+import audit.SystemAuditAction
+import audit.auditCommit
+import neton.core.http.HttpContext
 
 @Controller("/system/permission")
 class PermissionController(
@@ -18,8 +21,8 @@ class PermissionController(
 
     @Post("/assign-role-menu")
     @Permission("system:permission:assign")
-    suspend fun assignRoleMenu(@Body request: AssignRoleMenuRequest) {
-        permissionLogic.assignRoleMenu(request.roleId, request.menuIds)
+    suspend fun assignRoleMenu(@Body request: AssignRoleMenuRequest, http: HttpContext) {
+        http.auditCommit(SystemAuditAction.ASSIGN_ROLE_MENU, request.roleId) { permissionLogic.assignRoleMenu(request.roleId, request.menuIds) }
     }
 
     @Get("/list-user-roles")
@@ -30,7 +33,7 @@ class PermissionController(
 
     @Post("/assign-user-role")
     @Permission("system:permission:assign")
-    suspend fun assignUserRole(@Body request: AssignUserRoleRequest) {
-        permissionLogic.assignUserRole(request.userId, request.roleIds)
+    suspend fun assignUserRole(@Body request: AssignUserRoleRequest, http: HttpContext) {
+        http.auditCommit(SystemAuditAction.ASSIGN_USER_ROLE, request.userId) { permissionLogic.assignUserRole(request.userId, request.roleIds) }
     }
 }

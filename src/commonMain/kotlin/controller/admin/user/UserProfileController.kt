@@ -5,6 +5,8 @@ import controller.admin.user.dto.ProfileUpdateRequest
 import controller.admin.user.dto.UserVO
 import logic.UserLogic
 import neton.core.annotations.*
+import audit.SystemAuditAction
+import audit.auditCommit
 import neton.core.interfaces.Identity
 import neton.core.http.HttpException
 import neton.core.http.NetonErrorCode
@@ -38,8 +40,9 @@ class UserProfileController(
     }
 
     @Put("/update-password")
-    suspend fun updatePassword(identity: Identity, @Body request: ProfileUpdatePasswordRequest) {
-        userLogic.changeOwnPassword(identity.id.toLong(), request.oldPassword, request.newPassword)
+    suspend fun updatePassword(identity: Identity, @Body request: ProfileUpdatePasswordRequest, http: HttpContext) {
+        val id = identity.id.toLong()
+        http.auditCommit(SystemAuditAction.PASSWORD_CHANGE, id) { userLogic.changeOwnPassword(id, request.oldPassword, request.newPassword) }
     }
 }
 

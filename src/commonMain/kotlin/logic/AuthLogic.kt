@@ -30,6 +30,8 @@ class AuthLogic(
     private val sessions: AdminSessionLogic? = null,
     private val revocation: SessionRevocation = SessionRevocation(null),
     private val throttle: LoginThrottle = LoginThrottle(null),
+    /** access 令牌有效期（秒），与 cookie 滑动续期同源（security.jwt.access_expires_seconds）。 */
+    private val accessExpiresSeconds: Long = ACCESS_TOKEN_EXPIRES,
 ) {
 
     /** 用户不存在时用它做一次等价的哈希校验，让失败耗时与真实账号一致。 */
@@ -154,13 +156,13 @@ class AuthLogic(
             "username" to user.username, "mfa_revision" to revision, "mfa_verified" to mfaVerified,
         )
         val uid = UserId(user.id.toULong())
-        val access = jwt.createToken(uid, emptySet(), emptySet(), ACCESS_TOKEN_EXPIRES,
+        val access = jwt.createToken(uid, emptySet(), emptySet(), accessExpiresSeconds,
             claims + mapOf(TokenRealm.TYPE_CLAIM to TokenRealm.TYPE_ACCESS, SessionRevocation.TOKEN_ID_CLAIM to SessionRevocation.newId()))
         val refresh = jwt.createToken(uid, emptySet(), emptySet(), REFRESH_TOKEN_EXPIRES,
             claims + mapOf(TokenRealm.TYPE_CLAIM to TokenRealm.TYPE_REFRESH, SessionRevocation.TOKEN_ID_CLAIM to SessionRevocation.newId()))
         log.info("auth.admin.issued", mapOf("userId" to user.id, "mfa" to mfaVerified, "refresh" to (sessionId != null)))
         return LoginResponse(accessToken = access, refreshToken = refresh, userId = user.id,
-            expiresTime = Clock.System.now().toEpochMilliseconds() + ACCESS_TOKEN_EXPIRES * 1000,
+            expiresTime = Clock.System.now().toEpochMilliseconds() + accessExpiresSeconds * 1000,
             username = user.username, nickname = user.nickname)
     }
 

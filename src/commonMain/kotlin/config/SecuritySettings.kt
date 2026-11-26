@@ -10,13 +10,20 @@ private const val APP_CONFIG_PATH = "config"
 private const val JWT_SECRET_PATH = "security.jwt.secretKey"
 private const val JWT_HEADER_NAME_PATH = "security.jwt.headerName"
 private const val JWT_TOKEN_PREFIX_PATH = "security.jwt.tokenPrefix"
+private const val JWT_ACCESS_EXPIRES_PATH = "security.jwt.access_expires_seconds"
 private const val SUPER_ADMIN_CODES_PATH = "security.super_admin_codes"
 private val DEFAULT_SUPER_ADMIN_CODES = setOf("super_admin")
 
 data class JwtRuntimeConfig(
     val secretKey: String,
     val headerName: String,
-    val tokenPrefix: String
+    val tokenPrefix: String,
+    /**
+     * access 令牌有效期（秒），`security.jwt.access_expires_seconds`，默认 7200。
+     * 登录签发与 cookie 滑动续期共用这一个值：续期阈值（剩余不足一半）也由此推导。
+     * 调小它是给测试留的后门——短 TTL 才能真实验证续期链路，别拿假断言当通过。
+     */
+    val accessExpiresSeconds: Long = logic.AuthLogic.ACCESS_TOKEN_EXPIRES
 )
 
 fun loadJwtRuntimeConfig(ctx: NetonContext): JwtRuntimeConfig {
@@ -36,10 +43,18 @@ fun loadJwtRuntimeConfig(ctx: NetonContext): JwtRuntimeConfig {
         ?.takeIf { it.isNotEmpty() }
         ?: "Bearer "
 
+    val accessExpiresSeconds =
+        if (ConfigLoader.hasConfig(appConfig, JWT_ACCESS_EXPIRES_PATH)) {
+            ConfigLoader.getInt(appConfig, JWT_ACCESS_EXPIRES_PATH).toLong().also {
+                require(it >= 30) { "$JWT_ACCESS_EXPIRES_PATH must be >= 30 seconds, got $it" }
+            }
+        } else logic.AuthLogic.ACCESS_TOKEN_EXPIRES
+
     return JwtRuntimeConfig(
         secretKey = secretKey,
         headerName = headerName,
-        tokenPrefix = tokenPrefix
+        tokenPrefix = tokenPrefix,
+        accessExpiresSeconds = accessExpiresSeconds,
     )
 }
 

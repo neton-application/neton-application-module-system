@@ -135,6 +135,7 @@ object SystemRuntimeBootstrap {
             verificationCodes = verificationCodes, socialUserLogic = socialUserLogic,
             sessions = adminSessionLogic, revocation = sessionRevocation,
             throttle = security.LoginThrottle(redis, loginThrottleKey(ctx)),
+            accessExpiresSeconds = config.loadJwtRuntimeConfig(ctx).accessExpiresSeconds,
         ))
         ctx.bind(DictLogic::class, DictLogic(loggerFactory.get("logic.dict"), infra.SimpleCache()))
     }

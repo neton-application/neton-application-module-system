@@ -65,6 +65,19 @@ class SystemSecurityConfig : NetonConfigurer<SecurityBuilder> {
                 log = ctx.getOrNull(LoggerFactory::class)?.get("security.realm"),
             ),
         )
+        // Cookie 会话滑动续期（neton-http 的安全管道在认证成功后调用；WS 升级握手同样经过）。
+        // 绑在上下文而不是认证器上：发行版在更高 order 替换认证器时不会把它一起换掉。
+        ctx.bindIfAbsent(
+            neton.core.interfaces.PostAuthenticationHandler::class,
+            security.CookieSessionRenewal(
+                ctx = ctx,
+                jwt = legacy,
+                cookieName = SessionCookie.name(ctx),
+                headerName = jwtConfig.headerName,
+                accessTtlSeconds = jwtConfig.accessExpiresSeconds,
+                log = ctx.getOrNull(LoggerFactory::class)?.get("security.session"),
+            ),
+        )
         target.bindDefaultGuard()
         // Role-to-permission resolution belongs to module-system, including custom super-admin codes.
         target.setPermissionEvaluator(WildcardPermissionEvaluator())

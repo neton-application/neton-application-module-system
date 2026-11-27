@@ -1,6 +1,8 @@
 package security
 
 import neton.redis.RedisClient
+import neton.core.http.HttpException
+import neton.core.http.NetonErrorCode
 import kotlin.random.Random
 import kotlin.time.Duration.Companion.seconds
 
@@ -10,13 +12,13 @@ import kotlin.time.Duration.Companion.seconds
  * - 单会话退出：把 `ssn` 记为已吊销，保留到该会话最长的令牌过期为止。用户级的「全端退出」由各域的
  *   会话版本负责（管理员 `system_user_sessions`、账号 `session_version`），那份在数据库里，不依赖 Redis。
  * - 刷新令牌只能换一次：每张 refresh 的 `jti` 首次使用时登记。[CONCURRENT_WINDOW_SECONDS] 内再次使用
- *   视为客户端并发刷新（多个页签同时过期），照常放行；超过窗口仍在使用，说明令牌被复制了，吊销整个会话。
+ *   视为客户端并发刷新：拒绝重复兑换但不吊销会话。超过窗口的重复兑换仍按重放处理。
  *
- * 没有 Redis 时这两项都无法实现：[available] 为 false，调用方退回到用户级会话版本。
+ * 无 Redis 时不能证明单次兑换，刷新失败；注销可按调用方策略退回到用户级会话版本。
  */
 class SessionRevocation(private val redis: RedisClient?) {
 
-    enum class RefreshUse { FIRST, CONCURRENT, REUSED }
+    enum class RefreshUse { FIRST, REUSED }
 
     val available: Boolean get() = redis != null
 
@@ -28,7 +30,7 @@ class SessionRevocation(private val redis: RedisClient?) {
         redis?.getValue(revokedKey(realm, sessionId)) != null
 
     suspend fun claimRefresh(realm: String, jti: String, ttlSeconds: Long, nowSeconds: Long): RefreshUse {
-        val r = redis ?: return RefreshUse.FIRST
+        val r = redis ?: throw HttpException(NetonErrorCode.SERVICE_UNAVAILABLE, "SERVICE_UNAVAILABLE")
         val script = """
             local ok = redis.call('SET', KEYS[1], ARGV[1], 'NX', 'EX', ARGV[2])
             if ok then return 0 end
@@ -42,8 +44,9 @@ class SessionRevocation(private val redis: RedisClient?) {
             listOf(nowSeconds.toString(), ttlSeconds.coerceAtLeast(1).toString(), CONCURRENT_WINDOW_SECONDS.toString()),
         )) {
             0L -> RefreshUse.FIRST
-            1L -> RefreshUse.CONCURRENT
-            else -> RefreshUse.REUSED
+            1L -> throw HttpException(NetonErrorCode.OPERATION_CONFLICT, "OPERATION_CONFLICT")
+            2L -> RefreshUse.REUSED
+            else -> throw HttpException(NetonErrorCode.SERVICE_UNAVAILABLE, "SERVICE_UNAVAILABLE")
         }
     }
 

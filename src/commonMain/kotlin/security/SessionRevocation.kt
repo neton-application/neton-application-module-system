@@ -26,6 +26,12 @@ class SessionRevocation(private val redis: RedisClient?) {
         redis?.set(revokedKey(realm, sessionId), "1", ttl = ttlSeconds.coerceAtLeast(1).seconds)
     }
 
+    /** Only the first caller installs the authoritative marker and may count this session. */
+    suspend fun revokeSessionIfActive(realm: String, sessionId: String, ttlSeconds: Long): Boolean {
+        val r = redis ?: throw HttpException(NetonErrorCode.SERVICE_UNAVAILABLE, "SERVICE_UNAVAILABLE")
+        return r.setIfAbsent(revokedKey(realm, sessionId), "1", ttlSeconds.coerceAtLeast(1).seconds.inWholeMilliseconds)
+    }
+
     suspend fun isRevoked(realm: String, sessionId: String): Boolean =
         redis?.getValue(revokedKey(realm, sessionId)) != null
 

@@ -58,16 +58,25 @@ class AdminSessionLogic(
         db.fetchAll("SELECT session_version FROM system_user_sessions WHERE user_id = :id", mapOf("id" to userId))
             .firstOrNull()?.long("session_version") ?: 0L
 
+    suspend fun <T> withGeneration(userId: Long, generation: Long, action: suspend () -> T): T? = db.transaction {
+        // A row for generation zero must conflict with the revoke-all upsert too.
+        execute("INSERT INTO system_user_sessions (user_id, session_version) VALUES (:id, 0) ON CONFLICT DO NOTHING", mapOf("id" to userId))
+        val row = fetchAll("SELECT session_version FROM system_user_sessions WHERE user_id = :id FOR SHARE", mapOf("id" to userId)).single()
+        if (row.long("session_version") != generation) null else action()
+    }
+
     /** 作废该管理员全部已签发令牌：改密、管理员重置密码、全端退出。原子自增，并发调用不会互相覆盖。 */
-    suspend fun revokeAll(userId: Long) {
-        db.execute(
+    suspend fun revokeAll(userId: Long): Long {
+        val generation = db.fetchAll(
             """
             INSERT INTO system_user_sessions (user_id, session_version) VALUES (:id, 1)
             ON CONFLICT (user_id) DO UPDATE SET session_version = system_user_sessions.session_version + 1
+            RETURNING session_version
             """.trimIndent(),
             mapOf("id" to userId),
-        )
+        ).single().long("session_version")
         log.info("auth.admin.sessions_revoked", mapOf("userId" to userId))
+        return generation
     }
 
     /** 任何影响「谁有什么权限」的写操作之后调用。 */

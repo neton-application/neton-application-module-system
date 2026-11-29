@@ -85,14 +85,15 @@ class AuthLogic(
         if (sessionId != null && revocation.available) {
             revocation.revokeSession(AdminTokenRealm.NAME, sessionId, REFRESH_TOKEN_EXPIRES)
         } else {
-            sessions?.revokeAll(userId)
+            revokeAllSessions(userId)
         }
         log.info("auth.admin.logout", mapOf("userId" to userId, "scope" to if (sessionId != null && revocation.available) "session" else "all"))
     }
 
     /** 全端退出 / 改密 / 管理员重置密码之后调用：该管理员已签发的所有令牌立即失效。 */
     suspend fun revokeAllSessions(userId: Long) {
-        sessions?.revokeAll(userId)
+        val generation = sessions?.revokeAll(userId) ?: return
+        revocation.notifyAccountRevoked(AdminTokenRealm.NAME, userId, generation)
     }
 
     suspend fun refreshToken(refreshToken: String): LoginResponse {
@@ -113,16 +114,26 @@ class AuthLogic(
             throw BadRequestException(SystemErrorCodes.LOGIN_REQUIRED)
         }
         val sessionId = verified.claimString(SessionRevocation.SESSION_CLAIM) ?: throw BadRequestException(SystemErrorCodes.LOGIN_REQUIRED)
-        if (revocation.isRevoked(AdminTokenRealm.NAME, sessionId)) throw BadRequestException(SystemErrorCodes.LOGIN_REQUIRED)
+        val absolute = verified.claimString(SessionRevocation.ABSOLUTE_CLAIM)?.toLongOrNull()
+        val credential = verified.claimString("exp")?.toLongOrNull() ?: throw BadRequestException(SystemErrorCodes.LOGIN_REQUIRED)
         // 刷新令牌只能用一次：并发窗口外的重复使用说明它被复制了，整个会话作废（评审 R04）。
         val jti = verified.claimString(SessionRevocation.TOKEN_ID_CLAIM) ?: throw BadRequestException(SystemErrorCodes.LOGIN_REQUIRED)
-        val nowSeconds = Clock.System.now().toEpochMilliseconds() / 1000
-        if (revocation.claimRefresh(AdminTokenRealm.NAME, jti, REFRESH_TOKEN_EXPIRES, nowSeconds) == SessionRevocation.RefreshUse.REUSED) {
-            revocation.revokeSession(AdminTokenRealm.NAME, sessionId, REFRESH_TOKEN_EXPIRES)
-            log.warn("auth.admin.refresh_reused", mapOf("userId" to id))
-            throw BadRequestException(SystemErrorCodes.LOGIN_REQUIRED)
-        }
-        return issue(user, verified.claimString("mfa_verified") == "true", verified.claimString("mfa_revision")?.toLongOrNull() ?: 0, sessionId)
+        val authority = sessions ?: throw BadRequestException(SystemErrorCodes.LOGIN_REQUIRED)
+        val issuedAt = authority.withGeneration(id, sessionVersion) {
+            val now = Clock.System.now().epochSeconds
+            if (now >= credential) return@withGeneration null
+            when (revocation.claimRefresh(AdminTokenRealm.NAME, jti, REFRESH_TOKEN_EXPIRES, now, sessionId, absolute, credential)) {
+                SessionRevocation.RefreshUse.FIRST -> now
+                SessionRevocation.RefreshUse.INVALID -> null
+                SessionRevocation.RefreshUse.REUSED -> {
+                    revocation.revokeSession(AdminTokenRealm.NAME, sessionId, REFRESH_TOKEN_EXPIRES)
+                    log.warn("auth.admin.refresh_reused", mapOf("userId" to id))
+                    null
+                }
+            }
+        } ?: throw BadRequestException(SystemErrorCodes.LOGIN_REQUIRED)
+        return issue(user, verified.claimString("mfa_verified") == "true", verified.claimString("mfa_revision")?.toLongOrNull() ?: 0,
+            sessionId, refreshVersion = sessionVersion, inheritedAbsolute = absolute, issuedAt = issuedAt)
     }
 
     private suspend fun completeFirstFactor(user: User): LoginResponse {
@@ -147,22 +158,32 @@ class AuthLogic(
      *
      * [sessionId] 为空表示新登录，生成新的会话 id；刷新时沿用原会话，退出时据此整体吊销。
      */
-    private suspend fun issue(user: User, mfaVerified: Boolean, revision: Long, sessionId: String? = null): LoginResponse {
+    private suspend fun issue(
+        user: User, mfaVerified: Boolean, revision: Long, sessionId: String? = null, refreshVersion: Long? = null,
+        inheritedAbsolute: Long? = null, issuedAt: Long = Clock.System.now().epochSeconds,
+    ): LoginResponse {
         if (!mfa.accepts(user.id, revision, mfaVerified)) throw BadRequestException(SystemErrorCodes.LOGIN_REQUIRED)
+        val loginId = sessionId ?: SessionRevocation.newId()
+        val generation = refreshVersion ?: sessions?.sessionVersion(user.id) ?: 0L
+        val absolute = if (sessionId == null) revocation.openSlidingSession(AdminTokenRealm.NAME, loginId, REFRESH_TOKEN_EXPIRES) else inheritedAbsolute
+        val accessEnd = minOf(issuedAt + accessExpiresSeconds, absolute ?: Long.MAX_VALUE)
+        val refreshEnd = minOf(issuedAt + REFRESH_TOKEN_EXPIRES, absolute ?: Long.MAX_VALUE)
+        if (Clock.System.now().epochSeconds >= accessEnd) throw BadRequestException(SystemErrorCodes.LOGIN_REQUIRED)
         val claims = mapOf<String, Any>(
             TokenRealm.CLAIM to AdminTokenRealm.NAME,
-            SessionRevocation.SESSION_CLAIM to (sessionId ?: SessionRevocation.newId()),
-            AdminTokenRealm.SESSION_VERSION_CLAIM to (sessions?.sessionVersion(user.id) ?: 0L),
-            "username" to user.username, "mfa_revision" to revision, "mfa_verified" to mfaVerified,
-        )
+            SessionRevocation.SESSION_CLAIM to loginId,
+            // A refresh already authorized in an older generation cannot join a new one after logout.
+            AdminTokenRealm.SESSION_VERSION_CLAIM to generation,
+            "username" to user.username, "mfa_revision" to revision, "mfa_verified" to mfaVerified, "iat" to issuedAt,
+        ) + (absolute?.let { mapOf(SessionRevocation.ABSOLUTE_CLAIM to it) } ?: emptyMap())
         val uid = UserId(user.id.toULong())
         val access = jwt.createToken(uid, emptySet(), emptySet(), accessExpiresSeconds,
-            claims + mapOf(TokenRealm.TYPE_CLAIM to TokenRealm.TYPE_ACCESS, SessionRevocation.TOKEN_ID_CLAIM to SessionRevocation.newId()))
+            claims + mapOf(TokenRealm.TYPE_CLAIM to TokenRealm.TYPE_ACCESS, SessionRevocation.TOKEN_ID_CLAIM to SessionRevocation.newId(), "exp" to accessEnd))
         val refresh = jwt.createToken(uid, emptySet(), emptySet(), REFRESH_TOKEN_EXPIRES,
-            claims + mapOf(TokenRealm.TYPE_CLAIM to TokenRealm.TYPE_REFRESH, SessionRevocation.TOKEN_ID_CLAIM to SessionRevocation.newId()))
+            claims + mapOf(TokenRealm.TYPE_CLAIM to TokenRealm.TYPE_REFRESH, SessionRevocation.TOKEN_ID_CLAIM to SessionRevocation.newId(), "exp" to refreshEnd))
         log.info("auth.admin.issued", mapOf("userId" to user.id, "mfa" to mfaVerified, "refresh" to (sessionId != null)))
         return LoginResponse(accessToken = access, refreshToken = refresh, userId = user.id,
-            expiresTime = Clock.System.now().toEpochMilliseconds() + accessExpiresSeconds * 1000,
+            expiresTime = accessEnd * 1000,
             username = user.username, nickname = user.nickname)
     }
 

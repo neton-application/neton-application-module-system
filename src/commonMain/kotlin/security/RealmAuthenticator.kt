@@ -67,7 +67,8 @@ class RealmAuthenticator(
         if (verified != null) {
             if (realm == null) return reject(context, "no_realm_for_group")
             if (verified.claimString(TokenRealm.CLAIM) != realm.name) return reject(context, "realm_mismatch")
-            return realm.resolve(verified) ?: reject(context, "realm_rejected")
+            val identity = if (isWebSocketUpgrade(context.headers)) realm.resolveForWebSocket(verified) else realm.resolve(verified)
+            return identity ?: reject(context, "realm_rejected")
         }
 
         // 外部 unified token：新 API 直接吃 token 字符串，返回 AuthOutcome（Failure 一律 fail-closed 返 null）。
@@ -104,6 +105,10 @@ class RealmAuthenticator(
         }
         return null
     }
+}
+
+internal fun isWebSocketUpgrade(headers: Map<String, String>): Boolean = headers.any { (name, value) ->
+    name.equals("Upgrade", ignoreCase = true) && value.split(',').any { it.trim().equals("websocket", ignoreCase = true) }
 }
 
 /**

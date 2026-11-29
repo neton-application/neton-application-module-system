@@ -58,6 +58,12 @@ fun loadJwtRuntimeConfig(ctx: NetonContext): JwtRuntimeConfig {
     )
 }
 
+fun loadSessionIdleSeconds(ctx: NetonContext): Long {
+    val config = ConfigLoader.loadApplicationConfig(APP_CONFIG_PATH, ConfigLoader.resolveEnvironment(ctx.args), ctx.args)
+    val key = "security.session.idle_seconds"
+    return if (ConfigLoader.hasConfig(config, key)) ConfigLoader.getInt(config, key).toLong() else 0
+}
+
 /**
  * JWT 签名密钥的启动校验（评审 R03）。
  *

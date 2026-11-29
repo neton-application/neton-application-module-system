@@ -30,7 +30,7 @@ import kotlin.time.Clock
  * - 重签保留 realm/ssn/sv/mfa_* 等全部业务 claim，只轮换 jti（旧令牌若被吊销，续出来的
  *   沿用同 ssn 同样被吊销——续期不能洗白死会话）、刷新 iat/exp。
  *
- * WebSocket 升级握手也走这条挂点；Set-Cookie 能到浏览器依赖分发器把 response 头合并进 101。
+ * WebSocket 升级握手不续期；连接使用握手认证时的原凭据期限。
  */
 class CookieSessionRenewal(
     private val ctx: NetonContext,
@@ -43,6 +43,7 @@ class CookieSessionRenewal(
 
     override suspend fun onAuthenticated(context: HttpContext, identity: Identity, requestContext: RequestContext) {
         try {
+            if (isWebSocketUpgrade(requestContext.headers)) return
             if (requestContext.headers.keys.any { it.equals(headerName, ignoreCase = true) }) return
             val cookieHeader = requestContext.headers.entries
                 .firstOrNull { it.key.equals("Cookie", ignoreCase = true) }?.value ?: return
@@ -52,6 +53,7 @@ class CookieSessionRenewal(
             val claims = verified.claims
             if (verified.claimString(TokenRealm.CLAIM) == null) return
             if (verified.claimString(TokenRealm.TYPE_CLAIM) != TokenRealm.TYPE_ACCESS) return
+            if (verified.claimString(SessionRevocation.ABSOLUTE_CLAIM) != null) return
             val remaining = (claims["exp"] as? JsonPrimitive)?.content?.toLongOrNull()
                 ?.minus(Clock.System.now().toEpochMilliseconds() / 1000) ?: return
             if (remaining <= 0 || remaining * 2 >= accessTtlSeconds) return

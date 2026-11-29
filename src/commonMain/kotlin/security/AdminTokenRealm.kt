@@ -28,24 +28,47 @@ class AdminTokenRealm(
 
     private val cache = AuthorizationCache()
 
-    override suspend fun resolve(token: VerifiedJwtToken): Identity? {
+    override suspend fun resolve(token: VerifiedJwtToken): Identity? = resolve(token, socket = false)
+
+    override suspend fun resolveForWebSocket(token: VerifiedJwtToken): Identity? = resolve(token, socket = true)
+
+    private suspend fun resolve(token: VerifiedJwtToken, socket: Boolean): Identity? {
         if (token.claimString(TokenRealm.TYPE_CLAIM) != TokenRealm.TYPE_ACCESS) return null
         val id = token.identity.userId.value.toLong()
         val state = sessions().accessState(id) ?: return null
         if (state.status != 1) return null
         if (token.claimString(SESSION_VERSION_CLAIM)?.toLongOrNull() != state.sessionVersion) return null
-        if (!state.acceptsMfa(token.claimString("mfa_revision")?.toLongOrNull(), token.claimString("mfa_verified") == "true")) return null
+        val mfaRevision = token.claimString("mfa_revision")?.toLongOrNull()
+        val mfaVerified = token.claimString("mfa_verified") == "true"
+        if (!state.acceptsMfa(mfaRevision, mfaVerified)) return null
         val sessionId = token.claimString(SessionRevocation.SESSION_CLAIM)
-        if (sessionId != null && revocation().isRevoked(NAME, sessionId)) return null
+        val absolute = token.claimString(SessionRevocation.ABSOLUTE_CLAIM)?.toLongOrNull()
+        val credential = token.claimString("exp")?.toLongOrNull() ?: return null
+        if (absolute != null) {
+            if (sessionId == null || revocation().idleDeadline(NAME, sessionId, absolute, credential) == null) return null
+        } else if (sessionId != null && revocation().isRevoked(NAME, sessionId)) return null
 
         val granted = cache.get(id, state.authzVersion) { authorization(id) }
-        return RealmIdentity(
+        val identity = RealmIdentity(
             userId = token.identity.userId,
             roles = granted.roles,
             permissions = granted.permissions,
             realm = NAME,
             sessionId = sessionId,
         )
+        if (!socket) return identity
+        suspend fun stillAuthorized(): Boolean {
+            val current = sessions().accessState(id)
+            return current != null && current.status == 1 && current.sessionVersion == state.sessionVersion &&
+                current.authzVersion == state.authzVersion && current.acceptsMfa(mfaRevision, mfaVerified) &&
+                sessionId != null && (absolute != null || !revocation().isRevoked(NAME, sessionId))
+        }
+        val touch: (suspend () -> Long?)? = if (sessionId == null || absolute == null) null else { {
+            sessions().withGeneration(id, state.sessionVersion) {
+                if (!stillAuthorized()) null else revocation().touchIdle(NAME, id, state.sessionVersion, sessionId, absolute, credential)
+            }
+        } }
+        return identity.bindSocketLogin(token, revocation(), state.sessionVersion, touch, ::stillAuthorized)
     }
 
     companion object {

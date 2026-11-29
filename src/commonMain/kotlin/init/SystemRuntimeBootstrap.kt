@@ -101,7 +101,7 @@ object SystemRuntimeBootstrap {
         val messageChannelLogic = MessageChannelLogic(loggerFactory.get("logic.message-channel"), messageProviders)
         val redis = ctx.getOrNull(neton.redis.RedisClient::class)
         // 会话吊销（退出、刷新令牌单次使用）与管理员会话版本 / 授权版本，见 spec application/identity-realm。
-        val sessionRevocation = security.SessionRevocation(redis)
+        val sessionRevocation = security.SessionRevocation(redis, config.loadSessionIdleSeconds(ctx))
         ctx.bind(security.SessionRevocation::class, sessionRevocation)
         val adminSessionLogic = ctx.get(logic.AdminSessionLogic::class)
         val messageSendLogic = MessageSendLogic(loggerFactory.get("logic.message-send"), messageChannelLogic, messageTemplateLogic, languageReaders)

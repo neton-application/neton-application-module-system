@@ -38,6 +38,9 @@ interface TokenRealm {
      */
     suspend fun resolve(token: VerifiedJwtToken): Identity?
 
+    /** Ordinary requests do not need to capture a long-lived authority binding. */
+    suspend fun resolveForWebSocket(token: VerifiedJwtToken): Identity? = resolve(token)
+
     companion object {
         const val CLAIM = "realm"
         const val TYPE_CLAIM = "type"

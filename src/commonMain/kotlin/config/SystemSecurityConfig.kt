@@ -7,6 +7,7 @@ import neton.core.interfaces.SecurityBuilder
 import neton.logging.LoggerFactory
 import neton.security.jwt.JwtAuthenticator
 import neton.security.jwt.UnifiedTokenAuthenticator
+import neton.websocket.WebSocketAuthorization
 import security.AdminTokenRealm
 import security.RealmAuthenticator
 import security.TokenRealmRegistry
@@ -65,6 +66,7 @@ class SystemSecurityConfig : NetonConfigurer<SecurityBuilder> {
                 log = ctx.getOrNull(LoggerFactory::class)?.get("security.realm"),
             ),
         )
+        ctx.bindIfAbsent(WebSocketAuthorization::class, WebSocketAuthorization { (it as? security.RealmIdentity)?.socketLogin })
         // Cookie 会话滑动续期（neton-http 的安全管道在认证成功后调用；WS 升级握手同样经过）。
         // 绑在上下文而不是认证器上：发行版在更高 order 替换认证器时不会把它一起换掉。
         ctx.bindIfAbsent(

@@ -95,7 +95,7 @@ afterEvaluate {
     // 各 target 都过滤掉 generated/ksp（commonMain 已统一引入 macosArm64 输出，避免重定义）。
     listOf("macosArm64Main", "linuxX64Main", "linuxArm64Main", "mingwX64Main").forEach { name ->
         kotlin.sourceSets.findByName(name)?.let { ss ->
-            val filtered = ss.kotlin.srcDirs.filter { !it.path.contains("generated/ksp") }
+            val filtered = ss.kotlin.srcDirs.filter { !it.invariantSeparatorsPath.contains("/generated/ksp/") }
             if (filtered.size < ss.kotlin.srcDirs.size) ss.kotlin.setSrcDirs(filtered)
         }
     }

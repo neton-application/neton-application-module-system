@@ -54,10 +54,15 @@ data class RealmIdentity(
             }
 
             private fun status(start: Instant, idle: Instant): WebSocketLoginStatus? {
-                val remaining = minOf(expiration, absoluteExpiresAt, idle) - start
-                return if (remaining > Duration.ZERO) WebSocketLoginStatus(remaining, Duration.ZERO, idle) else null
+                return socketLoginStatus(start, idle, absoluteExpiresAt)
             }
         }
         return this
     }
+}
+
+// The generic runtime applies the fixed access credential deadline independently.
+internal fun socketLoginStatus(checkedAt: Instant, idle: Instant, absolute: Instant): WebSocketLoginStatus? {
+    val remaining = minOf(absolute, idle) - checkedAt
+    return if (remaining > Duration.ZERO) WebSocketLoginStatus(remaining, Duration.ZERO, idle) else null
 }

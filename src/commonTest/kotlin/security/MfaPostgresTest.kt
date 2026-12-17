@@ -10,6 +10,11 @@ import neton.core.config.getEnv
 import neton.database.adapter.sqlx.SqlxDatabase
 import neton.database.config.DatabaseConfig
 import neton.database.config.DatabaseDriver
+import neton.core.module.MigrationDialect
+import neton.database.migration.MigrationCommand
+import neton.database.migration.MigrationConfig
+import neton.database.migration.MigrationEngine
+import neton.database.migration.MigrationResult
 import neton.logging.*
 import neton.security.crypto.Totp
 import kotlin.test.*
@@ -25,9 +30,10 @@ class MfaPostgresTest {
         }
         val db = SqlxDatabase.initialize(config)
         try {
-            // Use the production migration, not a parallel hand-written schema.
-            val migration = SystemMigrationResources.sources.single().scripts.single { it.description == "system_mfa" }
-            migration.content.split(';').filter { it.isNotBlank() }.forEach { db.execute(it) }
+            // MFA tables are part of the system baseline.
+            val engine = MigrationEngine(db, MigrationConfig(dialect = MigrationDialect.POSTGRESQL))
+            val result = engine.run(MigrationCommand.UP, SystemMigrationResources.sources)
+            assertTrue(result is MigrationResult.Up && result.ok, "System migration failed: $result")
             db.execute("DELETE FROM system_mfa_challenges")
             db.execute("DELETE FROM system_mfa")
             val user = User(id = 91001, username = "mfa-test", nickname = "MFA test", passwordHash = "fixture-hash")

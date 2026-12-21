@@ -109,16 +109,7 @@ class RoleLogic(
 
         // Remove existing mappings + insert new mappings in a single transaction
         db.transaction {
-            val existingMappings = RoleMenuTable.query {
-                where { RoleMenu::roleId eq roleId }
-            }.list()
-            existingMappings.forEach { RoleMenuTable.destroy(it.id) }
-
-            menuIds.forEach { menuId ->
-                RoleMenuTable.insert(
-                    RoleMenu(roleId = roleId, menuId = menuId)
-                )
-            }
+            replaceAvailableRoleMenus(roleId, menuIds)
         }
 
         adminSessions.bumpAuthorization()

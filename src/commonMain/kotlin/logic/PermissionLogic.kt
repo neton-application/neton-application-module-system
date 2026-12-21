@@ -48,7 +48,7 @@ class PermissionLogic(
             }.list().map { it.menuId }
             if (menuIds.isEmpty()) emptySet() else MenuTable.query {
                 where { and(Menu::id `in` menuIds, Menu::status eq 1) }
-            }.list().mapNotNull { it.permission?.takeIf { p -> p.isNotBlank() } }.toSet()
+            }.list().filter(MenuAvailability::allows).mapNotNull { it.permission?.takeIf { p -> p.isNotBlank() } }.toSet()
         }
     }
 
@@ -82,7 +82,7 @@ class PermissionLogic(
             val allMenus = MenuTable.query {
                 where { Menu::status eq 1 }
                 orderBy(Menu::sort.asc())
-            }.list()
+            }.list().filter(MenuAvailability::allows)
 
             val menuTree = buildMenuTree(allMenus, 0)
 
@@ -113,7 +113,7 @@ class PermissionLogic(
                             Menu::status eq 1
                         )
                     }
-                }.list()
+                }.list().filter(MenuAvailability::allows)
 
                 menus.forEach { menu ->
                     menuIds.add(menu.id)
@@ -135,7 +135,7 @@ class PermissionLogic(
                     )
                 }
                 orderBy(Menu::sort.asc())
-            }.list()
+            }.list().filter(MenuAvailability::allows)
         } else {
             emptyList()
         }
@@ -155,7 +155,10 @@ class PermissionLogic(
             where { RoleMenu::roleId eq roleId }
         }.list()
 
-        return roleMenus.map { it.menuId }
+        val ids = roleMenus.map { it.menuId }
+        if (ids.isEmpty()) return emptyList()
+        return MenuTable.query { where { Menu::id `in` ids } }.list()
+            .filter(MenuAvailability::allows).map { it.id }
     }
 
     suspend fun assignRoleMenu(roleId: Long, menuIds: List<Long>) {
@@ -164,14 +167,7 @@ class PermissionLogic(
 
         // Remove existing mappings + insert new mappings in a single transaction
         db.transaction {
-            val existing = RoleMenuTable.query {
-                where { RoleMenu::roleId eq roleId }
-            }.list()
-            existing.forEach { RoleMenuTable.destroy(it.id) }
-
-            menuIds.forEach { menuId ->
-                RoleMenuTable.insert(RoleMenu(roleId = roleId, menuId = menuId))
-            }
+            replaceAvailableRoleMenus(roleId, menuIds)
         }
 
         adminSessions?.bumpAuthorization()

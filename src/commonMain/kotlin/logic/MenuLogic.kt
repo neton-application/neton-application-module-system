@@ -20,7 +20,7 @@ class MenuLogic(
     suspend fun listFlat(): List<MenuVO> {
         val menus = MenuTable.query {
             orderBy(Menu::sort.asc())
-        }.list()
+        }.list().filter(MenuAvailability::allows)
 
         return menus.map { it.toVO(children = null) }
     }
@@ -28,7 +28,7 @@ class MenuLogic(
     suspend fun listTree(): List<MenuVO> {
         val menus = MenuTable.query {
             orderBy(Menu::sort.asc())
-        }.list()
+        }.list().filter(MenuAvailability::allows)
 
         return buildTree(menus, 0)
     }
@@ -39,25 +39,27 @@ class MenuLogic(
                 Menu::status eq 1
             }
             orderBy(Menu::sort.asc())
-        }.list()
+        }.list().filter(MenuAvailability::allows)
 
         return menus.map { it.toVO(children = null) }
     }
 
     suspend fun getById(id: Long): MenuVO {
-        val menu = MenuTable.get(id)
+        val menu = MenuTable.get(id)?.takeIf(MenuAvailability::allows)
             ?: throw NotFoundException(SystemErrorCodes.MENU_NOT_FOUND)
         return menu.toVO(children = null)
     }
 
     suspend fun create(menu: Menu): Long {
+        if (!MenuAvailability.allows(menu)) throw NotFoundException(SystemErrorCodes.MENU_NOT_FOUND)
         return MenuTable.insert(menu).id
     }
 
     suspend fun update(menu: Menu) {
-        val existing = MenuTable.get(menu.id)
+        val existing = MenuTable.get(menu.id)?.takeIf(MenuAvailability::allows)
             ?: throw NotFoundException(SystemErrorCodes.MENU_NOT_FOUND)
 
+        if (!MenuAvailability.allows(menu)) throw NotFoundException(SystemErrorCodes.MENU_NOT_FOUND)
         if (menu.parentId == menu.id) {
             throw BadRequestException(SystemErrorCodes.MENU_PARENT_SELF, SystemErrorCodes.field("parentId", SystemErrorCodes.MENU_PARENT_SELF))
         }
@@ -70,7 +72,7 @@ class MenuLogic(
     }
 
     suspend fun delete(id: Long) {
-        // Check if menu has children
+        getById(id) // Reject deletion of a disabled catalog entry before checking children.
         val children = MenuTable.query {
             where { Menu::parentId eq id }
         }.list()

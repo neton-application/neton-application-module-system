@@ -1,18 +1,15 @@
 package controller.admin.message
 
-import logic.SystemErrorCodes
 import logic.MessageSendLogic
 import controller.admin.message.dto.MessageLogVO
 import dto.PageResponse
-import model.MessageLog
-import table.MessageLogTable
+import logic.MessageLogQueryLogic
 import neton.core.annotations.*
-import neton.core.http.NotFoundException
-import neton.database.dsl.*
 
 
 @Controller("/system/message-log")
 class MessageLogController(
+    private val queries: MessageLogQueryLogic,
     private val messageSendLogic: MessageSendLogic
 ) {
 
@@ -25,36 +22,12 @@ class MessageLogController(
         @Query templateCode: String? = null,
         @Query receiver: String? = null,
         @Query sendStatus: Int? = null
-    ): PageResponse<MessageLogVO> {
-        val result = MessageLogTable.query {
-            where {
-                and(
-                    whenPresent(channelId) { MessageLog::channelId eq it },
-                    whenNotBlank(templateCode) { MessageLog::templateCode eq it },
-                    whenNotBlank(receiver) { MessageLog::receiver like "%$it%" },
-                    whenPresent(sendStatus) { MessageLog::sendStatus eq it }
-                )
-            }
-            orderBy(MessageLog::id.desc())
-        }.page(pageNo, pageSize)
-
-        val items = result.items.map { it.toVO() }
-        return PageResponse(
-            list = items,
-            total = result.total,
-            page = pageNo,
-            size = pageSize,
-            totalPages = ((result.total + pageSize - 1) / pageSize).toInt()
-        )
-    }
+    ): PageResponse<MessageLogVO> =
+        queries.page(pageNo, pageSize, channelId, templateCode, receiver, sendStatus)
 
     @Get("/get/{id}")
     @Permission("system:message-log:query")
-    suspend fun get(@PathVariable id: Long): MessageLogVO {
-        val log = MessageLogTable.get(id)
-            ?: throw NotFoundException(SystemErrorCodes.MESSAGE_LOG_NOT_FOUND)
-        return log.toVO()
-    }
+    suspend fun get(@PathVariable id: Long): MessageLogVO = queries.get(id)
 
     /**
      * Replay a stored delivery snapshot verbatim (its own rendered text + language), without re-reading the
@@ -65,21 +38,4 @@ class MessageLogController(
     @Post("/resend/{id}")
     @Permission("system:message-template:update")
     suspend fun resend(@PathVariable id: Long): Boolean = messageSendLogic.resend(id)
-
-    private fun MessageLog.toVO() = MessageLogVO(
-        id = id,
-        channelId = channelId,
-        templateId = templateId,
-        templateCode = templateCode,
-        receiver = receiver,
-        content = content,
-        params = params,
-        language = language,
-        sendStatus = sendStatus,
-        sendTime = sendTime,
-        errorMessage = errorMessage,
-        userId = userId,
-        userType = userType,
-        createdAt = createdAt
-    )
 }

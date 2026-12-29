@@ -90,7 +90,9 @@ internal class AuthorizationCache {
     suspend fun get(userId: Long, version: Long, load: suspend () -> AdminAuthorization): AdminAuthorization {
         lock.withLock { entries[userId] }?.takeIf { it.version == version }?.let { return it.value }
         val value = load()
-        lock.withLock { entries[userId] = Entry(version, value) }
+        lock.withLock {
+            if ((entries[userId]?.version ?: Long.MIN_VALUE) <= version) entries[userId] = Entry(version, value)
+        }
         return value
     }
 }

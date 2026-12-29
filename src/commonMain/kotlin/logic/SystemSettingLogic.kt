@@ -48,21 +48,7 @@ class SystemSettingLogic(
                 SystemErrorCodes.field("value", SystemErrorCodes.SETTING_VALUE_INVALID),
             )
         val normalized = definition.render(parsed)
-        val existing = SystemSettingTable.oneWhere { SystemSetting::settingKey eq definition.key }
-        if (existing == null) {
-            SystemSettingTable.insert(
-                SystemSetting(
-                    category = definition.category,
-                    settingKey = definition.key,
-                    value = normalized,
-                    valueType = definition.valueType.ordinal,
-                    name = definition.name,
-                    remark = definition.description,
-                )
-            )
-        } else {
-            SystemSettingTable.update(existing.copy(value = normalized))
-        }
+        persist(definition, normalized, replace = true)
         log.info("system.config.updated key=${definition.key}")
         return parsed
     }
@@ -89,20 +75,23 @@ class SystemSettingLogic(
         var created = 0
         for (definition in registry.definitions) {
             if (definition.key in existing) continue
-            SystemSettingTable.insert(
-                SystemSetting(
-                    category = definition.category,
-                    settingKey = definition.key,
-                    value = definition.defaultRaw,
-                    valueType = definition.valueType.ordinal,
-                    name = definition.name,
-                    remark = definition.description,
-                )
-            )
-            created++
+            if (persist(definition, definition.defaultRaw, replace = false)) created++
         }
         if (created > 0) log.info("system.config.synced created=$created")
         return created
+    }
+
+    private suspend fun persist(definition: SettingDefinition<*>, value: String, replace: Boolean): Boolean {
+        val conflict = if (replace) "DO UPDATE SET value = EXCLUDED.value, updated_at = EXCLUDED.updated_at" else "DO NOTHING"
+        val now = kotlin.time.Clock.System.now().toEpochMilliseconds()
+        return db.execute(
+            """INSERT INTO system_settings(category, setting_key, value, value_type, name, remark, created_at, updated_at)
+               VALUES (:category, :key, :value, :type, :name, :remark, :created, :updated)
+               ON CONFLICT (setting_key) $conflict""",
+            mapOf("category" to definition.category, "key" to definition.key, "value" to value,
+                "type" to definition.valueType.ordinal, "name" to definition.name, "remark" to definition.description,
+                "created" to now, "updated" to now),
+        ) == 1L
     }
 
     suspend fun list(category: String? = null): List<SystemSetting> =

@@ -168,9 +168,8 @@ class PermissionLogic(
         // Remove existing mappings + insert new mappings in a single transaction
         db.transaction {
             replaceAvailableRoleMenus(roleId, menuIds)
+            checkNotNull(adminSessions).bumpAuthorization()
         }
-
-        adminSessions?.bumpAuthorization()
         log.info("Assigned ${menuIds.size} menus to role $roleId")
     }
 
@@ -193,9 +192,8 @@ class PermissionLogic(
             roleIds.forEach { roleId ->
                 UserRoleTable.insert(UserRole(userId = userId, roleId = roleId))
             }
+            checkNotNull(adminSessions).bumpAuthorization()
         }
-
-        adminSessions?.bumpAuthorization()
         log.info("Assigned ${roleIds.size} roles to user $userId")
     }
 

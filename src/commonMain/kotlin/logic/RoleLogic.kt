@@ -83,9 +83,7 @@ class RoleLogic(
         RoleTable.get(role.id)
             ?: throw NotFoundException(SystemErrorCodes.ROLE_NOT_FOUND)
 
-        RoleTable.update(role)
-        // 角色启停、改 code 都会改变持有者的权限（评审 R05）。
-        adminSessions.bumpAuthorization()
+        adminSessions.mutateAuthorization { RoleTable.update(role) }
     }
 
     suspend fun delete(id: Long) {
@@ -99,8 +97,8 @@ class RoleLogic(
             }.list().forEach { RoleMenuTable.destroy(it.id) }
 
             RoleTable.destroy(id)
+            adminSessions.bumpAuthorization()
         }
-        adminSessions.bumpAuthorization()
     }
 
     suspend fun assignMenus(roleId: Long, menuIds: List<Long>) {
@@ -110,9 +108,8 @@ class RoleLogic(
         // Remove existing mappings + insert new mappings in a single transaction
         db.transaction {
             replaceAvailableRoleMenus(roleId, menuIds)
+            adminSessions.bumpAuthorization()
         }
-
-        adminSessions.bumpAuthorization()
         log.info("Assigned ${menuIds.size} menus to role $roleId")
     }
 

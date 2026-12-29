@@ -81,6 +81,13 @@ class AdminSessionLogic(
 
     /** 任何影响「谁有什么权限」的写操作之后调用。 */
     suspend fun bumpAuthorization() {
-        db.execute("UPDATE system_authz_version SET version = version + 1 WHERE id = 1")
+        check(db.execute("UPDATE system_authz_version SET version = version + 1 WHERE id = 1") == 1L)
+    }
+
+    suspend fun mutateAuthorization(write: suspend () -> Unit) {
+        db.transaction {
+            write()
+            bumpAuthorization()
+        }
     }
 }
